@@ -400,10 +400,35 @@ async function closeOpenEntry(sql: SqlTag, taskId: string): Promise<void> {
     WHERE task_id = ${taskId} AND ended_at IS NULL`;
 }
 
-/** Start the timer (only if the task is open and not already running). */
+/** Bank a task's running interval and stop its clock (shared by pause + start). */
+async function pauseTaskTimer(sql: SqlTag, taskId: string): Promise<void> {
+  await sql`
+    UPDATE tasks SET
+      time_spent_seconds = time_spent_seconds
+        + COALESCE(FLOOR(EXTRACT(EPOCH FROM (now() - timer_started_at)))::int, 0),
+      timer_started_at = NULL
+    WHERE id = ${taskId} AND timer_started_at IS NOT NULL`;
+  await closeOpenEntry(sql, taskId);
+}
+
+/**
+ * Start the timer. Only one timer may run per person at a time: any other timer
+ * this user currently has running is paused first, then the requested one starts.
+ */
 export async function startTimer(id: string, userId: string): Promise<Task | null> {
   await ensureSchema();
   const sql = db();
+
+  // Pause this user's other running timers (identified by their open entries).
+  if (userId) {
+    const running = await sql`
+      SELECT DISTINCT task_id FROM time_entries
+      WHERE user_id = ${userId} AND ended_at IS NULL AND task_id <> ${id}`;
+    for (const r of running) {
+      await pauseTaskTimer(sql, String(r.task_id));
+    }
+  }
+
   const started = await sql`
     UPDATE tasks SET timer_started_at = now()
     WHERE id = ${id} AND done = false AND timer_started_at IS NULL
@@ -419,14 +444,7 @@ export async function startTimer(id: string, userId: string): Promise<Task | nul
 /** Pause the timer: bank the elapsed interval and stop the clock. */
 export async function pauseTimer(id: string): Promise<Task | null> {
   await ensureSchema();
-  const sql = db();
-  await sql`
-    UPDATE tasks SET
-      time_spent_seconds = time_spent_seconds
-        + COALESCE(FLOOR(EXTRACT(EPOCH FROM (now() - timer_started_at)))::int, 0),
-      timer_started_at = NULL
-    WHERE id = ${id} AND timer_started_at IS NOT NULL`;
-  await closeOpenEntry(sql, id);
+  await pauseTaskTimer(db(), id);
   return getTask(id);
 }
 

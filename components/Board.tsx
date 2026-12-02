@@ -214,6 +214,12 @@ export function Board() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return flashError(data.error || "Timer failed");
     if (data.task) replaceTask(data.task);
+    // Starting one timer may have auto-paused another of this user's timers —
+    // refresh task state so the previously-running task updates too.
+    if (action === "start") {
+      const t = await fetch("/api/tasks").then((r) => r.json()).catch(() => ({}));
+      if (t.tasks) setTasks(t.tasks);
+    }
   }
 
   async function removeTask(id: string) {
