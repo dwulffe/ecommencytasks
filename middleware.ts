@@ -39,7 +39,8 @@ export async function middleware(req: NextRequest) {
     pathname === "/login" ||
     pathname.startsWith("/api/auth/login") ||
     pathname.startsWith("/api/cron/") ||
-    pathname.startsWith("/api/inbound"); // token-gated inside the route
+    pathname.startsWith("/api/inbound") || // token-gated inside the route
+    pathname.startsWith("/api/ingest"); // token-gated inside the route
 
   if (isPublic) return NextResponse.next();
 
